@@ -40,10 +40,34 @@ def get_settings() -> Settings:
     )
 
 
+def on_vercel() -> bool:
+    """Vercel sets VERCEL=1 in every deployment."""
+    return bool(os.getenv("VERCEL"))
+
+
 def audit_log_path() -> str:
-    """Where the audit log is written (AUDIT_LOG_PATH, default audit_log.jsonl)."""
+    """Where the audit log is written (AUDIT_LOG_PATH).
+
+    Default: audit_log.jsonl, or "stdout" on Vercel, where the app's folder is
+    read-only; there the entries appear in the project's Logs tab instead.
+    """
     load_dotenv()
-    return os.getenv("AUDIT_LOG_PATH", "").strip() or "audit_log.jsonl"
+    configured = os.getenv("AUDIT_LOG_PATH", "").strip()
+    if configured:
+        return configured
+    return "stdout" if on_vercel() else "audit_log.jsonl"
+
+
+def rate_limits() -> tuple[int, int]:
+    """Messages allowed per visitor: (per minute, per day). 0 means no limit."""
+    load_dotenv()
+    limits = []
+    for name, default in (("RATE_LIMIT_PER_MINUTE", 10), ("RATE_LIMIT_PER_DAY", 100)):
+        raw = os.getenv(name, "").strip() or str(default)
+        if not raw.isdigit():
+            raise ConfigError(f"{name} must be a whole number (0 means no limit), not {raw!r}")
+        limits.append(int(raw))
+    return limits[0], limits[1]
 
 
 def ner_model_name() -> str:

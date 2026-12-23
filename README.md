@@ -22,7 +22,8 @@ User ◄── Kavach: unmask ◄───────────────�
 | 3 | Crypto: replaces sensitive data with tokens before it reaches the LLM, keeps the real values encrypted, and restores them in the reply | done |
 | 4 | Audit: a hash-chained log of every `/chat` request, with metadata only | done |
 | 5 | Name detection (NER): finds people's names with spaCy and masks them as `[PERSON_1]` | done |
-| 6 | **Web chat UI** at `http://127.0.0.1:8000/`: shows what you typed, what the LLM saw, and the reply with your values put back | done |
+| 6 | Web chat UI at `http://127.0.0.1:8000/`: shows what you typed, what the LLM saw, and the reply with your values put back | done |
+| 7 | **Public deployment on Vercel**, with a per-visitor rate limit to protect the API key | done |
 
 ## What detection finds
 
@@ -141,7 +142,10 @@ All three providers offer the same OpenAI-style `/chat/completions` endpoint, so
 | Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | a current Flash model ([see below](#using-gemini)) | needed |
 | Ollama | `http://localhost:11434/v1` | `llama3.2` | leave empty |
 
-Optional: `LLM_TIMEOUT` (seconds, default 30).
+Optional:
+- `LLM_TIMEOUT`: seconds to wait for the LLM (default 30).
+- `RATE_LIMIT_PER_MINUTE` and `RATE_LIMIT_PER_DAY`: messages each visitor may send (defaults 10 and 100; 0 means no limit).
+- `AUDIT_LOG_PATH`: where the audit log goes (default `audit_log.jsonl`, or `stdout` on Vercel).
 
 ### Using Gemini
 
@@ -264,9 +268,60 @@ pytest
 
 The tests replace the LLM with a fake (`httpx.MockTransport`), so they need no internet connection or API key.
 
+## Deploying to Vercel
+
+Vercel builds Kavach straight from the GitHub repository and gives it a public `https://….vercel.app` address.
+After that, every `git push` to `main` deploys the new version automatically.
+
+### One-time setup
+1. Sign in at **https://vercel.com** with your GitHub account. The free Hobby plan is enough.
+2. Click **Add New… → Project**, find **KavachAI** and click **Import**.
+3. Open **Environment Variables** and add these three. Copy the values from your `.env`; for the key, tick **Sensitive**.
+
+   | Name | Value |
+   |---|---|
+   | `LLM_BASE_URL` | `https://api.groq.com/openai/v1` |
+   | `LLM_MODEL` | `openai/gpt-oss-120b` |
+   | `LLM_API_KEY` | your Groq key |
+4. Click **Deploy**. The first build takes a few minutes, because it installs spaCy and its model.
+5. Open the address Vercel shows and send a test message.
+6. **Recommended: add a firewall rule.** In the project, go to **Firewall → Configure → New Rule**:
+   - **If:** Request Path, Equals, `/chat`.
+   - **Then:** Rate Limit, 20 requests per 60 seconds, counted by IP address.
+   - Save, then **Publish**.
+
+### What changes on Vercel
+- **Entry point.** Vercel looks for `app` in `app.py` at the top of the project. That file only imports `kavach.main:app`.
+- **Python version.** It is pinned to 3.13 in `.python-version`, the same as local development.
+- **Your keys.** They live in Vercel's environment variables, never in the repository.
+  `.env` is in both `.gitignore` and `.vercelignore`.
+- **Audit log.** The app's folder on Vercel is read-only, so entries go to the **Logs** tab instead of a file.
+  Kavach detects this automatically from Vercel's `VERCEL=1` setting.
+  Each running copy of the server starts its own hash chain, and Vercel keeps logs only for a limited time.
+  A permanent audit trail would need a database.
+
+### Protecting your API key
+Every message anyone sends is paid for by **your** Groq key, so Kavach has two layers of protection:
+1. **Kavach's own limit.** Each IP address may send 10 messages per minute and 100 per day.
+   Vercel overwrites the `X-Forwarded-For` header with the visitor's real address, so visitors can't fake it.
+   (When not on Vercel, that header is ignored.)
+   Each running copy of the server counts separately, so this limit is a speed bump, not a wall.
+2. **Vercel's firewall rule** (step 6 above) counts across all copies of the server.
+
+People sharing one network, such as a college Wi-Fi, share one IP address and so one limit.
+For a classroom demo, raise `RATE_LIMIT_PER_DAY` in Vercel's settings and redeploy.
+
+**Privacy note (viva point):** on Vercel, a visitor's message reaches Kavach's server *before* masking, over HTTPS.
+So visitors must trust whoever runs the server; the LLM provider still sees only tokens.
+The page asks visitors to use made-up details.
+
 ## Project structure
 
 ```
+app.py          entry point for Vercel (imports kavach.main:app)
+.python-version Python version for Vercel (3.13)
+.vercelignore   files never uploaded to Vercel (.env, .venv, tests...)
+pytest.ini      test settings
 kavach/
   main.py       FastAPI app: the chat page (GET /), POST /chat and POST /detect
   static/       the web chat: index.html (structure), style.css (look), app.js (behaviour)
@@ -276,6 +331,7 @@ kavach/
   ner.py        finds people's names with spaCy (NER)
   crypto.py     masks values as tokens, keeps them encrypted, restores the reply
   audit.py      hash-chained audit log; run `python -m kavach.audit` to verify it
+  ratelimit.py  messages per visitor per minute and per day
 tests/
   test_chat.py    endpoint tests with a fake LLM
   test_config.py  settings tests
@@ -284,5 +340,7 @@ tests/
   test_audit.py      what is (never) logged, the hash chain, tamper detection
   test_ner.py        names found and missed, patterns vs names, fail-closed startup
   test_ui.py         the page is served, security headers, no innerHTML in app.js
-  conftest.py        sends every test's audit entries to a temporary file
+  test_ratelimit.py  per-visitor limits, and that refused messages never reach the LLM
+  test_deploy.py     Vercel: entry point, audit to the Logs tab, visitor IP, ignored files
+  conftest.py        gives every test a temporary audit log and no rate limit
 ```

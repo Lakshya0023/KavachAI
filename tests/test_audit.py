@@ -122,6 +122,7 @@ def test_command_line(audit_log, capsys):
 def test_audit_log_path_setting(monkeypatch):
     monkeypatch.setattr("kavach.config.load_dotenv", lambda: None)
     monkeypatch.delenv("AUDIT_LOG_PATH", raising=False)
+    monkeypatch.delenv("VERCEL", raising=False)
     assert audit_log_path() == "audit_log.jsonl"
 
     monkeypatch.setenv("AUDIT_LOG_PATH", "/var/log/kavach.jsonl")

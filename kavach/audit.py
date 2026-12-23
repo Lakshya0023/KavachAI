@@ -28,6 +28,10 @@ If someone edits, deletes or reorders an entry, its hash no longer matches
 the next entry's prev_hash, and verify() reports exactly where.
 Check a log with:  python -m kavach.audit
 
+On Vercel the app's folder is read-only, so the entries are written to the
+server's output instead (AUDIT_LOG_PATH=stdout) and appear in the project's
+Logs tab. Each running copy of the server then starts its own chain.
+
 Limits: someone who can rewrite the whole file can recompute every hash, and
 cutting entries off the end is not detected. Stopping that needs a secret
 key (an HMAC chain) or copying the latest hash somewhere safe.
@@ -60,6 +64,7 @@ class AuditLog:
     """An append-only, hash-chained log file."""
 
     def __init__(self, path: str | Path):
+        self.to_stdout = str(path) == "stdout"  # print entries instead of writing a file
         self.path = Path(path)
         self._last_hash: str | None = None  # read from the file on the first write
         self._lock = threading.Lock()       # two writes must never interleave
@@ -81,20 +86,23 @@ class AuditLog:
             }
             entry["hash"] = _hash(entry)
 
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with self.path.open("a", encoding="utf-8") as file:
-                file.write(json.dumps(entry) + "\n")
+            if self.to_stdout:
+                print(json.dumps(entry), flush=True)
+            else:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                with self.path.open("a", encoding="utf-8") as file:
+                    file.write(json.dumps(entry) + "\n")
             self._last_hash = entry["hash"]
             return entry
 
     def entries(self) -> list[dict]:
-        if not self.path.exists():
+        if self.to_stdout or not self.path.exists():
             return []
         return [json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines() if line]
 
     def _read_last_hash(self) -> str:
         """Continue the chain after a restart: the last entry's hash, or the genesis hash."""
-        if not self.path.exists():
+        if self.to_stdout or not self.path.exists():
             return GENESIS_HASH
         lines = [line for line in self.path.read_text(encoding="utf-8").splitlines() if line]
         if not lines:
@@ -135,6 +143,9 @@ def main(argv: list[str] | None = None) -> int:
 
     argv = sys.argv[1:] if argv is None else argv
     path = argv[0] if argv else audit_log_path()
+    if path == "stdout":
+        print("The audit log goes to the server's output (on Vercel: the Logs tab), not to a file.")
+        return 0
     ok, message = verify(path)
     print(f"{path}: {message}")
     return 0 if ok else 1

@@ -1,0 +1,13 @@
+# Files Vercel never needs. Above all, never upload .env: on Vercel the keys
+# are set as environment variables in the project settings instead.
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+audit_log.jsonl
+tests/
+.pytest_cache/
+__pycache__/
+*.pyc
+.DS_Store

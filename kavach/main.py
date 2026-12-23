@@ -3,6 +3,7 @@
 Run it with:  uvicorn kavach.main:app --reload
 """
 import logging
+import math
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -18,11 +19,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from kavach.audit import AuditError, AuditLog
-from kavach.config import ConfigError, Settings, audit_log_path, get_settings
+from kavach.config import ConfigError, Settings, audit_log_path, get_settings, on_vercel, rate_limits
 from kavach.crypto import PLACEHOLDER_INSTRUCTION, mask, unmask
 from kavach.detection import count_by_type, detect_sensitive
 from kavach.gateway import RateLimitError, UpstreamError, ask_llm
 from kavach.ner import load_model
+from kavach.ratelimit import RateLimiter
 
 # Longest prompt accepted. It keeps name detection under about a second and
 # well inside spaCy's limit of 1,000,000 characters.
@@ -121,7 +123,44 @@ def get_audit_log() -> AuditLog:
     return AuditLog(audit_log_path())
 
 
-@app.post("/chat", response_model=ChatResponse)
+@lru_cache  # one limiter for the whole process, so all requests share its counts
+def get_rate_limiter() -> RateLimiter:
+    """Dependency: the per-visitor rate limiter (tests replace it)."""
+    try:
+        per_minute, per_day = rate_limits()
+    except ConfigError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    return RateLimiter(per_minute, per_day)
+
+
+def client_ip(request: Request) -> str:
+    """The visitor's IP address.
+
+    On Vercel every request comes through Vercel's edge, which overwrites the
+    X-Forwarded-For header with the real visitor's address, so a visitor cannot
+    fake it. Anywhere else that header could be typed by anyone, so it is
+    ignored and the address of the direct connection is used.
+    """
+    if on_vercel():
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def enforce_rate_limit(request: Request, limiter: RateLimiter = Depends(get_rate_limiter)) -> None:
+    """Runs before /chat: refuse with 429 if this visitor has sent too many messages."""
+    wait = limiter.check(client_ip(request))
+    if wait is not None:
+        seconds = max(1, math.ceil(wait))
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many messages from your network. Please wait {seconds} seconds and try again.",
+            headers={"Retry-After": str(seconds)},
+        )
+
+
+@app.post("/chat", response_model=ChatResponse, dependencies=[Depends(enforce_rate_limit)])
 async def chat(
     request: ChatRequest,
     settings: Settings = Depends(load_settings),
