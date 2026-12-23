@@ -1,0 +1,9 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+httpx>=0.27
+python-dotenv>=1.0
+pytest>=8.0
+cryptography>=43.0
+spacy>=3.8
+# spaCy's English model for name detection (stage 5), downloaded once (~40 MB)
+en_core_web_md @ https://github.com/explosion/spacy-models/releases/download/en_core_web_md-3.8.0/en_core_web_md-3.8.0-py3-none-any.whl

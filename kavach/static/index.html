@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kavach AI</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <!-- All JavaScript lives in app.js: the Content-Security-Policy blocks inline scripts. -->
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <h1>Kavach AI</h1>
+      <p class="tagline">Names, emails, phone numbers, Aadhaar, PAN, card numbers and IP addresses
+        are masked before your message reaches the LLM.</p>
+      <ul class="legend" aria-label="Colour key">
+        <li><mark class="found">private value</mark> found in your message</li>
+        <li><mark class="token">[TOKEN_1]</mark> what the LLM saw instead</li>
+        <li><mark class="restored">value</mark> put back in the reply</li>
+      </ul>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="empty" class="empty">
+      <p>Try one of these, or type your own:</p>
+      <button type="button" class="example">Write a short, polite reminder to Rahul Verma (rahul.verma@example.com) about the 5000 rupees he owes me.</button>
+      <button type="button" class="example">My PAN is ABCPE1234F and my phone is +91 98765 43210. Which of these should I never share online?</button>
+    </div>
+    <section id="transcript" aria-live="polite" aria-label="Conversation"></section>
+  </main>
+
+  <footer class="composer">
+    <form id="chat-form" class="wrap">
+      <div id="preview" class="preview" hidden>
+        <span class="preview-label">The LLM will see:</span>
+        <div id="preview-text" class="preview-text"></div>
+      </div>
+      <div class="row">
+        <label for="prompt" class="visually-hidden">Your message</label>
+        <textarea id="prompt" rows="2" maxlength="100000" required
+                  placeholder="Type a message (Enter to send, Shift+Enter for a new line)"></textarea>
+        <button type="submit" id="send">Send</button>
+      </div>
+      <p class="note">Each message is sent on its own: Kavach keeps no chat history.</p>
+    </form>
+  </footer>
+</body>
+</html>

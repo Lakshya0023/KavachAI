@@ -1,0 +1,15 @@
+# Secrets: never commit real API keys
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Audit log: no secrets, but it is runtime data, not code
+audit_log.jsonl
+
+# macOS folder settings
+.DS_Store
